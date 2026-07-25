@@ -137,4 +137,4 @@ Pushing a pull request runs tests and vet. Pushing a version tag such as `v0.1.0
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+Apache-2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).

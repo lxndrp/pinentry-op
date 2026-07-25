@@ -47,7 +47,7 @@ jobs:
         run: |
           mkdir -p dist/pinentry-op-${GOOS}-${GOARCH}
           go build -trimpath -ldflags="-s -w -X main.version=${GITHUB_REF_NAME}" -o dist/pinentry-op-${GOOS}-${GOARCH}/pinentry-op${{ matrix.goos == 'windows' && '.exe' || '' }} ./cmd/pinentry-op
-          cp README.md LICENSE dist/pinentry-op-${GOOS}-${GOARCH}/
+          cp README.md LICENSE NOTICE dist/pinentry-op-${GOOS}-${GOARCH}/
       - name: Archive
         run: |
           cd dist
