@@ -56,6 +56,6 @@ jobs:
         with:
           name: pinentry-op-${{ matrix.goos }}-${{ matrix.goarch }}
           path: dist/*.${{ matrix.archive }}
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           files: dist/*.${{ matrix.archive }}
