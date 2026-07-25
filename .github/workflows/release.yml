@@ -1,0 +1,60 @@
+name: build-and-release
+
+on:
+  push:
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+      - run: go test ./...
+      - run: go vet ./...
+
+  release:
+    needs: test
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - { goos: darwin, goarch: amd64, archive: tar.gz }
+          - { goos: darwin, goarch: arm64, archive: tar.gz }
+          - { goos: linux, goarch: amd64, archive: tar.gz }
+          - { goos: linux, goarch: arm64, archive: tar.gz }
+          - { goos: windows, goarch: amd64, archive: zip }
+          - { goos: windows, goarch: arm64, archive: zip }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+      - name: Build
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          CGO_ENABLED: '0'
+        run: |
+          mkdir -p dist/pinentry-op-${GOOS}-${GOARCH}
+          go build -trimpath -ldflags="-s -w -X main.version=${GITHUB_REF_NAME}" -o dist/pinentry-op-${GOOS}-${GOARCH}/pinentry-op${{ matrix.goos == 'windows' && '.exe' || '' }} ./cmd/pinentry-op
+          cp README.md LICENSE dist/pinentry-op-${GOOS}-${GOARCH}/
+      - name: Archive
+        run: |
+          cd dist
+          if [ "${{ matrix.archive }}" = tar.gz ]; then tar -czf pinentry-op-${{ matrix.goos }}-${{ matrix.goarch }}.tar.gz pinentry-op-${{ matrix.goos }}-${{ matrix.goarch }}; else zip -qr pinentry-op-${{ matrix.goos }}-${{ matrix.goarch }}.zip pinentry-op-${{ matrix.goos }}-${{ matrix.goarch }}; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pinentry-op-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: dist/*.${{ matrix.archive }}
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.${{ matrix.archive }}
