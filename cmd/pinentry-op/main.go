@@ -32,27 +32,74 @@ type opRunner interface {
 
 type commandRunner struct{ path string }
 
-func (r commandRunner) passphrase(ctx context.Context, vault, item string) (string, error) {
-	cmd := exec.CommandContext(ctx, r.path, "item", "get", item, "--vault", vault, "--format", "json")
-	out, err := cmd.Output()
+func (r commandRunner) passphrase(ctx context.Context, vault, keygrip string) (string, error) {
+	// The CLI cannot filter items by an arbitrary custom-field value. Inspect
+	// each item in the chosen vault; the title is intentionally never consulted.
+	list := exec.CommandContext(ctx, r.path, "item", "list", "--vault", vault, "--format", "json")
+	out, err := list.Output()
 	if err != nil {
-		return "", fmt.Errorf("op item get: %w", err)
+		return "", fmt.Errorf("op item list: %w", err)
 	}
-	var result struct {
-		Fields []struct {
-			Label string `json:"label"`
-			Value string `json:"value"`
-		} `json:"fields"`
+	var summaries []struct {
+		ID string `json:"id"`
 	}
-	if err := json.Unmarshal(out, &result); err != nil {
-		return "", fmt.Errorf("decode op output: %w", err)
+	if err := json.Unmarshal(out, &summaries); err != nil {
+		return "", fmt.Errorf("decode op item list output: %w", err)
 	}
-	for _, field := range result.Fields {
-		if field.Label == "passphrase" && field.Value != "" {
-			return field.Value, nil
+
+	matches := make([]string, 0, 1)
+	for _, summary := range summaries {
+		item, err := r.item(ctx, vault, summary.ID)
+		if err != nil {
+			return "", err
+		}
+		if fieldValue(item.Fields, "Keygrip") == keygrip {
+			matches = append(matches, fieldValue(item.Fields, "Passphrase"))
 		}
 	}
-	return "", errors.New("1Password field passphrase is empty or missing")
+	switch len(matches) {
+	case 0:
+		return "", fmt.Errorf("no 1Password item has Keygrip %q", keygrip)
+	case 1:
+		if matches[0] == "" {
+			return "", errors.New("1Password field Passphrase is empty or missing")
+		}
+		return matches[0], nil
+	default:
+		return "", fmt.Errorf("multiple 1Password items have Keygrip %q", keygrip)
+	}
+}
+
+type opItem struct {
+	Fields []struct {
+		Label string `json:"label"`
+		Value string `json:"value"`
+	} `json:"fields"`
+}
+
+func (r commandRunner) item(ctx context.Context, vault, id string) (opItem, error) {
+	cmd := exec.CommandContext(ctx, r.path, "item", "get", id, "--vault", vault, "--format", "json")
+	out, err := cmd.Output()
+	if err != nil {
+		return opItem{}, fmt.Errorf("op item get: %w", err)
+	}
+	var item opItem
+	if err := json.Unmarshal(out, &item); err != nil {
+		return opItem{}, fmt.Errorf("decode op item output: %w", err)
+	}
+	return item, nil
+}
+
+func fieldValue(fields []struct {
+	Label string `json:"label"`
+	Value string `json:"value"`
+}, label string) string {
+	for _, field := range fields {
+		if field.Label == label {
+			return field.Value
+		}
+	}
+	return ""
 }
 
 func main() {

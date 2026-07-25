@@ -1,6 +1,6 @@
 # pinentry-op
 
-`pinentry-op` is a small [pinentry](https://www.gnupg.org/related_software/pinentry/index.html) implementation for `gpg-agent`. It receives the key-specific cache identifier that `gpg-agent` sends with `SETKEYINFO`, uses it as the title of an item in 1Password, and returns that item's `passphrase` field. It deliberately uses the installed [1Password CLI (`op`)](https://developer.1password.com/docs/cli/) rather than a 1Password SDK.
+`pinentry-op` is a small [pinentry](https://www.gnupg.org/related_software/pinentry/index.html) implementation for `gpg-agent`. It receives the key-specific cache identifier that `gpg-agent` sends with `SETKEYINFO`, finds the 1Password item whose custom **`Keygrip`** field matches it, and returns that item's **`Passphrase`** field. The item title is free text and is never used for lookup. It deliberately uses the installed [1Password CLI (`op`)](https://developer.1password.com/docs/cli/) rather than a 1Password SDK.
 
 > **Security model.** The GPG passphrase is still released to `gpg-agent`, as it must be to unlock the secret key. `pinentry-op` does not log it, put it in command arguments, or persist it. `op` remains responsible for the user's 1Password authentication and any desktop-app integration. Review this model before enabling unattended or service-account use.
 
@@ -36,9 +36,9 @@ For this application, `gpg-agent` starts the program and the following exchange 
 | --- | --- | --- |
 | `OK Pleased to meet you` | pinentry-op -> agent | Initial Assuan greeting. |
 | `OPTION ...` | agent -> pinentry-op | Session/UI context such as `ttyname`; accepted for compatibility. |
-| `SETKEYINFO <keygrip>` | agent -> pinentry-op | The opaque key-specific cache ID. It is used verbatim as the 1Password item title. |
+| `SETKEYINFO <keygrip>` | agent -> pinentry-op | The opaque key-specific cache ID. It is matched exactly against each item's custom `Keygrip` field in the selected vault. |
 | `SETTITLE`, `SETDESC`, `SETPROMPT`, `SETERROR` | agent -> pinentry-op | Human-facing context; accepted and retained, but never sent to 1Password. |
-| `GETPIN` | agent -> pinentry-op | Triggers `op item get <keygrip> --vault <vault> --format json`. |
+| `GETPIN` | agent -> pinentry-op | Lists items in the selected vault, reads their fields, and selects the sole item whose `Keygrip` field equals `<keygrip>`. |
 | `D <percent-escaped passphrase>` then `OK` | pinentry-op -> agent | Supplies the passphrase as Assuan data and completes the request. |
 | `ERR ...` | pinentry-op -> agent | A lookup/authentication error; the agent treats the pinentry request as failed. |
 | `BYE` | agent -> pinentry-op | Closes the session. |
@@ -83,23 +83,29 @@ Create a dedicated vault, for example `GPG`, and set the pinentry process enviro
 export PINENTRY_OP_VAULT=GPG
 ```
 
-For each secret key:
+For each secret key, create a **Password** item in the selected vault. Its title is a free human-facing label, for example `Alice Example – Signing key`; it is not part of the lookup. Add these six custom fields with labels and types exactly as shown:
 
 1. Find the keygrip: `gpg --with-keygrip --list-secret-keys`.
-2. Create a **Password** item in the selected vault.
-3. Set its **title** to the keygrip exactly, without a `0x` prefix or whitespace.
-4. Add a concealed custom field with the exact label **`passphrase`**, whose value is the GPG key passphrase.
+2. Add **`Name`** (Text): the GPG key owner's name.
+3. Add **`Description`** (Text): a human-facing description of the key's purpose.
+4. Add **`User ID`** (Text): the GPG user ID, such as `Alice Example <alice@example.test>`.
+5. Add **`Keygrip`** (Text): the keygrip exactly, without a `0x` prefix or whitespace. This is the required lookup field.
+6. Add **`Passphrase`** (Password): the GPG key passphrase. This is the only field returned to `gpg-agent`.
 
 Example:
 
 ```
 Vault: GPG
 Item category: Password
-Title: 0123456789ABCDEF0123456789ABCDEF01234567
-Custom field (concealed): passphrase = <the GPG key passphrase>
+Title: Alice Example – signing key
+Custom field (Text): Name = Alice Example
+Custom field (Text): Description = OpenPGP signing key for developer work
+Custom field (Text): User ID = Alice Example <alice@example.test>
+Custom field (Text): Keygrip = 0123456789ABCDEF0123456789ABCDEF01234567
+Custom field (Password): Passphrase = <the GPG key passphrase>
 ```
 
-The title is the lookup key. It must be unique in the chosen vault. The program intentionally does not try fuzzy matching or fall back to another item.
+`Keygrip` is the lookup key. It must be unique in the chosen vault, and its label is case-sensitive. The program scans the selected vault for an exact field match, refuses zero or multiple matches, and never uses the item title, `Name`, `Description`, or `User ID` to choose a key. Those fields are retained solely as useful GPG metadata.
 
 `gpg-agent` inherits its environment from the process that starts it. On a desktop system, export `PINENTRY_OP_VAULT` and optional `PINENTRY_OP_BINARY` from the appropriate login/session environment, then restart the agent. If unset, the vault defaults to `Private` and the CLI command defaults to `op` on `PATH`.
 
@@ -118,7 +124,7 @@ gpgconf --kill gpg-agent
 gpgconf --launch gpg-agent
 ```
 
-Then decrypt or sign with a protected secret key. If `op` needs authentication, it will use its normal 1Password authentication path. For diagnosis, run `op item get '<keygrip>' --vault GPG --format json` manually; never paste its output into a ticket or terminal log because it can contain the passphrase.
+Then decrypt or sign with a protected secret key. If `op` needs authentication, it will use its normal 1Password authentication path. For diagnosis, inspect an item by its title or ID with `op item get '<item>' --vault GPG --format json`; never paste its output into a ticket or terminal log because it can contain the passphrase.
 
 ## Development and releases
 
