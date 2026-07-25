@@ -52,7 +52,7 @@ jobs:
         run: |
           cd dist
           if [ "${{ matrix.archive }}" = tar.gz ]; then tar -czf pinentry-op-${{ matrix.goos }}-${{ matrix.goarch }}.tar.gz pinentry-op-${{ matrix.goos }}-${{ matrix.goarch }}; else zip -qr pinentry-op-${{ matrix.goos }}-${{ matrix.goarch }}.zip pinentry-op-${{ matrix.goos }}-${{ matrix.goarch }}; fi
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: pinentry-op-${{ matrix.goos }}-${{ matrix.goarch }}
           path: dist/*.${{ matrix.archive }}
