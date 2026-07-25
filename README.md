@@ -77,13 +77,13 @@ Extract `pinentry-op.exe` to a permanent directory such as `C:\\Program Files\\p
 
 ## Configure 1Password
 
-Create a dedicated vault, for example `GPG`, and set the pinentry process environment to select it:
+Optionally restrict the lookup to a dedicated vault, for example `GPG`, by setting the pinentry process environment:
 
 ```sh
 export PINENTRY_OP_VAULT=GPG
 ```
 
-For each secret key, create a **Password** item in the selected vault. Its title is a free human-facing label, for example `Alice Example – Signing key`; it is not part of the lookup. Add these six custom fields with labels and types exactly as shown:
+If `PINENTRY_OP_VAULT` is unset, `pinentry-op` searches every vault accessible to `op`; the same Keygrip must then occur globally only once. For each secret key, create a **Password** item in the selected vault. Its title is a free human-facing label, for example `Alice Example – Signing key`; it is not part of the lookup. Add these six custom fields with labels and types exactly as shown:
 
 1. Find the keygrip: `gpg --with-keygrip --list-secret-keys`.
 2. Add **`Name`** (Text): the GPG key owner's name.
@@ -105,9 +105,9 @@ Custom field (Text): Keygrip = 0123456789ABCDEF0123456789ABCDEF01234567
 Custom field (Password): Passphrase = <the GPG key passphrase>
 ```
 
-`Keygrip` is the lookup key. It must be unique in the chosen vault, and its label is case-sensitive. The program scans the selected vault for an exact field match, refuses zero or multiple matches, and never uses the item title, `Name`, `Description`, or `User ID` to choose a key. Those fields are retained solely as useful GPG metadata.
+`Keygrip` is the lookup key and its label is case-sensitive. The program scans the configured vault—or, when no vault is configured, every vault accessible to `op`—for an exact field match. It refuses zero or multiple matches, and never uses the item title, `Name`, `Description`, or `User ID` to choose a key. Those fields are retained solely as useful GPG metadata.
 
-`gpg-agent` inherits its environment from the process that starts it. On a desktop system, export `PINENTRY_OP_VAULT` and optional `PINENTRY_OP_BINARY` from the appropriate login/session environment, then restart the agent. If unset, the vault defaults to `Private` and the CLI command defaults to `op` on `PATH`.
+`gpg-agent` inherits its environment from the process that starts it. On a desktop system, export optional `PINENTRY_OP_VAULT` and `PINENTRY_OP_BINARY` from the appropriate login/session environment, then restart the agent. If `PINENTRY_OP_VAULT` is unset, all accessible vaults are searched; the CLI command defaults to `op` on `PATH`.
 
 ## Configure gpg-agent
 
@@ -124,7 +124,7 @@ gpgconf --kill gpg-agent
 gpgconf --launch gpg-agent
 ```
 
-Then decrypt or sign with a protected secret key. If `op` needs authentication, it will use its normal 1Password authentication path. For diagnosis, inspect an item by its title or ID with `op item get '<item>' --vault GPG --format json`; never paste its output into a ticket or terminal log because it can contain the passphrase.
+Then decrypt or sign with a protected secret key. If `op` needs authentication, it will use its normal 1Password authentication path. For diagnosis, inspect an item by its title or ID with `op item get '<item>' --vault GPG --format json`; to verify which vaults will be searched, use `op vault list --format json`. Never paste item output into a ticket or terminal log because it can contain the passphrase.
 
 ## Development and releases
 

@@ -34,40 +34,82 @@ type commandRunner struct{ path string }
 
 func (r commandRunner) passphrase(ctx context.Context, vault, keygrip string) (string, error) {
 	// The CLI cannot filter items by an arbitrary custom-field value. Inspect
-	// each item in the chosen vault; the title is intentionally never consulted.
-	list := exec.CommandContext(ctx, r.path, "item", "list", "--vault", vault, "--format", "json")
-	out, err := list.Output()
+	// each item in the configured vault, or every accessible vault when none is
+	// configured. Titles are deliberately never consulted.
+	vaults, err := r.vaults(ctx, vault)
 	if err != nil {
-		return "", fmt.Errorf("op item list: %w", err)
-	}
-	var summaries []struct {
-		ID string `json:"id"`
-	}
-	if err := json.Unmarshal(out, &summaries); err != nil {
-		return "", fmt.Errorf("decode op item list output: %w", err)
+		return "", err
 	}
 
 	matches := make([]string, 0, 1)
-	for _, summary := range summaries {
-		item, err := r.item(ctx, vault, summary.ID)
+	for _, candidateVault := range vaults {
+		items, err := r.items(ctx, candidateVault.ID)
 		if err != nil {
 			return "", err
 		}
-		if fieldValue(item.Fields, "Keygrip") == keygrip {
-			matches = append(matches, fieldValue(item.Fields, "Passphrase"))
+		for _, summary := range items {
+			item, err := r.item(ctx, candidateVault.ID, summary.ID)
+			if err != nil {
+				return "", err
+			}
+			if fieldValue(item.Fields, "Keygrip") == keygrip {
+				matches = append(matches, fieldValue(item.Fields, "Passphrase"))
+			}
 		}
+	}
+
+	target := "accessible vaults"
+	if vault != "" {
+		target = fmt.Sprintf("vault %q", vault)
 	}
 	switch len(matches) {
 	case 0:
-		return "", fmt.Errorf("no 1Password item has Keygrip %q", keygrip)
+		return "", fmt.Errorf("no 1Password item in %s has Keygrip %q", target, keygrip)
 	case 1:
 		if matches[0] == "" {
 			return "", errors.New("1Password field Passphrase is empty or missing")
 		}
 		return matches[0], nil
 	default:
-		return "", fmt.Errorf("multiple 1Password items have Keygrip %q", keygrip)
+		return "", fmt.Errorf("multiple 1Password items in %s have Keygrip %q", target, keygrip)
 	}
+}
+
+type opVault struct {
+	ID string `json:"id"`
+}
+
+type opItemSummary struct {
+	ID string `json:"id"`
+}
+
+func (r commandRunner) vaults(ctx context.Context, configured string) ([]opVault, error) {
+	if configured != "" {
+		return []opVault{{ID: configured}}, nil
+	}
+	cmd := exec.CommandContext(ctx, r.path, "vault", "list", "--format", "json")
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, fmt.Errorf("op vault list: %w", err)
+	}
+	var vaults []opVault
+	if err := json.Unmarshal(out, &vaults); err != nil {
+		return nil, fmt.Errorf("decode op vault list output: %w", err)
+	}
+	return vaults, nil
+}
+
+func (r commandRunner) items(ctx context.Context, vault string) ([]opItemSummary, error) {
+	cmd := exec.CommandContext(ctx, r.path, "item", "list", "--vault", vault, "--format", "json")
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, fmt.Errorf("op item list: %w", err)
+	}
+	var summaries []opItemSummary
+	if err := json.Unmarshal(out, &summaries); err != nil {
+		return nil, fmt.Errorf("decode op item list output: %w", err)
+	}
+	return summaries, nil
 }
 
 type opItem struct {
@@ -104,9 +146,6 @@ func fieldValue(fields []struct {
 
 func main() {
 	vault := os.Getenv("PINENTRY_OP_VAULT")
-	if vault == "" {
-		vault = "Private"
-	}
 	opPath := os.Getenv("PINENTRY_OP_BINARY")
 	if opPath == "" {
 		opPath = "op"
